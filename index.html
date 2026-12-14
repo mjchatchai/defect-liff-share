@@ -28,20 +28,21 @@
     <div id="loaderText" class="text-sm font-semibold text-slate-600 tracking-wide animate-pulse">กำลังเปิด LINE...</div>
   </div>
 
-  <!-- Fallback / Retry UI (Hidden by default, only shown if user cancels or error occurs) -->
+  <!-- Fallback / Ready-to-Share UI -->
   <div id="fallbackBox" class="w-full max-w-sm hidden flex-col items-center text-center">
     <div id="statusIcon" class="text-4xl mb-2">💬</div>
-    <h2 id="statusTitle" class="text-base font-bold text-slate-800">แตะเพื่อเลือกห้องแชต</h2>
-    <p id="statusDesc" class="text-xs text-slate-500 mt-1 mb-4">แตะปุ่มด้านล่างเพื่อเลือกกลุ่มหรือเพื่อนที่จะส่งการ์ด Flex</p>
+    <h2 id="statusTitle" class="text-base font-bold text-slate-800">พร้อมส่งการ์ดเข้า LINE</h2>
+    <p id="statusDesc" class="text-xs text-slate-500 mt-1 mb-4">กดปุ่มสีเขียวด้านล่างเพื่อเลือกกลุ่มหรือเพื่อนที่จะส่งการ์ด Flex</p>
 
-    <!-- Action Button -->
+    <!-- Action Buttons -->
     <div class="w-full space-y-2 mb-4">
-      <button onclick="triggerShareTargetPicker()" class="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-bold rounded-xl shadow-md transition flex items-center justify-center space-x-2">
+      <button onclick="triggerShareTargetPicker(false)" class="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-bold rounded-xl shadow-md transition flex items-center justify-center space-x-2">
         <i class="fab fa-line text-xl"></i>
-        <span>แตะเพื่อเลือกเพื่อน / ส่งการ์ดอีกครั้ง</span>
+        <span id="primaryBtnLabel">เลือกเพื่อน / กลุ่มเพื่อส่งการ์ด</span>
       </button>
-      <button onclick="safeCloseWindow()" class="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 active:scale-98 text-slate-600 font-semibold rounded-xl transition text-sm">
-        ปิดหน้านี้
+      <button onclick="safeCloseWindow()" class="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 active:scale-98 text-slate-700 font-semibold rounded-xl border border-slate-200 transition text-sm flex items-center justify-center space-x-1.5">
+        <i class="fas fa-arrow-left text-xs"></i>
+        <span id="closeBtnLabel">กลับสู่หน้ารวม / ปิดหน้านี้</span>
       </button>
     </div>
 
@@ -55,9 +56,40 @@
   <script>
     const LIFF_ID = "2012379010-S2Z3XGF9";
     const STORAGE_KEY = "pending_defect_share_data";
+    const LAST_DASHBOARD_KEY = "last_defect_dashboard_url";
     let defectData = null;
     let flexCardPayload = null;
     let hasAttemptedAutoShare = false;
+
+    function rememberDashboardUrl(data) {
+      if (!data) return;
+      const candidate = (data.returnUrl && data.returnUrl.startsWith("https://"))
+        ? data.returnUrl
+        : ((data.detailUrl && data.detailUrl.startsWith("https://")) ? data.detailUrl.split("?")[0] : "");
+      if (candidate) {
+        try {
+          sessionStorage.setItem(LAST_DASHBOARD_KEY, candidate);
+          localStorage.setItem(LAST_DASHBOARD_KEY, candidate);
+        } catch (e) {}
+      }
+    }
+
+    function getDashboardUrl() {
+      if (defectData) {
+        if (defectData.returnUrl && defectData.returnUrl.startsWith("https://")) return defectData.returnUrl;
+        if (defectData.detailUrl && defectData.detailUrl.startsWith("https://")) return defectData.detailUrl.split("?")[0];
+      }
+      const stored = getPendingShare();
+      if (stored) {
+        if (stored.returnUrl && stored.returnUrl.startsWith("https://")) return stored.returnUrl;
+        if (stored.detailUrl && stored.detailUrl.startsWith("https://")) return stored.detailUrl.split("?")[0];
+      }
+      try {
+        return sessionStorage.getItem(LAST_DASHBOARD_KEY) || localStorage.getItem(LAST_DASHBOARD_KEY) || "";
+      } catch (e) {
+        return "";
+      }
+    }
 
     function isOAuthCode(val) {
       if (!val) return false;
@@ -147,7 +179,8 @@
         solution: p.get("solution") || p.get("sol") || "",
         picBefore: p.get("picBefore") || p.get("picB") || "",
         picAfter: p.get("picAfter") || p.get("picA") || "",
-        detailUrl: p.get("detailUrl") || ""
+        detailUrl: p.get("detailUrl") || "",
+        returnUrl: p.get("returnUrl") || ""
       };
     }
 
@@ -454,39 +487,80 @@
       container.classList.remove("hidden");
     }
 
-    function showFallback(icon, title, desc) {
+    function showFallback(iconHtmlOrText, title, desc, primaryText, isHtmlIcon) {
       const loaderBox = document.getElementById("loaderBox");
       const fallbackBox = document.getElementById("fallbackBox");
       const statusIcon = document.getElementById("statusIcon");
       const statusTitle = document.getElementById("statusTitle");
       const statusDesc = document.getElementById("statusDesc");
+      const primaryBtnLabel = document.getElementById("primaryBtnLabel");
 
       if (loaderBox) loaderBox.style.display = "none";
       if (fallbackBox) {
         fallbackBox.classList.remove("hidden");
         fallbackBox.style.display = "flex";
       }
-      if (statusIcon && icon) statusIcon.innerText = icon;
+      if (statusIcon && iconHtmlOrText) {
+        if (isHtmlIcon) {
+          statusIcon.innerHTML = iconHtmlOrText;
+        } else {
+          statusIcon.innerText = iconHtmlOrText;
+        }
+      }
       if (statusTitle && title) statusTitle.innerText = title;
       if (statusDesc && desc) statusDesc.innerText = desc;
+      if (primaryBtnLabel && primaryText) primaryBtnLabel.innerText = primaryText;
+    }
+
+    function showReadyToShareUI() {
+      const greenBadge = '<div class="w-14 h-14 bg-emerald-500 rounded-full flex items-center justify-center shadow-md mx-auto"><i class="fab fa-line text-white text-3xl"></i></div>';
+      showFallback(
+        greenBadge,
+        "พร้อมส่งการ์ดเข้า LINE",
+        "กดปุ่มสีเขียวด้านล่างเพื่อเลือกเพื่อนหรือกลุ่มที่ต้องการแชร์",
+        "เลือกเพื่อน / กลุ่มเพื่อส่งการ์ด",
+        true
+      );
     }
 
     function safeCloseWindow() {
+      const dashUrl = getDashboardUrl();
+      clearPendingShare();
+
       if (typeof liff !== "undefined" && liff.isInClient && liff.isInClient()) {
         liff.closeWindow();
-      } else {
-        window.close();
+        setTimeout(function () {
+          if (dashUrl) window.location.replace(dashUrl);
+        }, 350);
+        return;
       }
+
+      try {
+        window.close();
+      } catch (e) {}
+
+      // Fallback when browser blocks window.close() (same-tab navigation or post-OAuth redirect)
+      setTimeout(function () {
+        if (dashUrl) {
+          try {
+            window.top.location.replace(dashUrl);
+          } catch (e) {
+            window.location.replace(dashUrl);
+          }
+        } else if (window.history.length > 1) {
+          window.history.back();
+        }
+      }, 250);
     }
 
-    async function triggerShareTargetPicker() {
+    async function triggerShareTargetPicker(isAutoAttempt) {
       if (!defectData || !flexCardPayload) {
         showFallback("⚠️", "ไม่พบข้อมูลงาน", "กรุณากดแชร์จากการ์ดงานใน Defect Web App ครับ");
         return;
       }
 
       if (typeof liff === "undefined" || !liff.isApiAvailable("shareTargetPicker")) {
-        showFallback("📱", "กรุณาเปิดในแอป LINE", "ระบบแชร์การ์ด Flex ต้องเปิดผ่านแอปพลิเคชัน LINE บนมือถือเท่านั้นครับ");
+        showFallback("📱", "กรุณาเปิดในแอป LINE", "ระบบแชร์การ์ด Flex ต้องเปิดผ่านแอปพลิเคชัน LINE หรือเบราว์เซอร์ที่รองรับครับ");
         return;
       }
 
@@ -501,16 +575,42 @@
         ]);
 
         if (res) {
-          // Sent successfully! Clear pending cache and close window
+          // Sent successfully! Show confirmation & automatically close / return to main dashboard
           clearPendingShare();
-          safeCloseWindow();
+          showFallback(
+            "✅",
+            "ส่งการ์ดเข้า LINE เรียบร้อยแล้ว",
+            "กำลังพากลับสู่หน้ารวม...",
+            "ส่งให้เพื่อน / กลุ่มอื่นเพิ่มเติม",
+            false
+          );
+          setTimeout(function () {
+            safeCloseWindow();
+          }, 350);
         } else {
-          // User closed or cancelled: show friendly retry UI
-          showFallback("💬", "ยกเลิกการส่งการ์ด", "แตะปุ่มด้านล่างเพื่อเลือกห้องแชตและส่งการ์ดใหม่อีกครั้ง");
+          // User closed picker without sending
+          showFallback(
+            "💬",
+            "ยังไม่ได้ส่งการ์ด",
+            "กดปุ่มสีเขียวเพื่อเลือกห้องแชตใหม่ หรือกดกลับสู่หน้ารวม",
+            "เลือกเพื่อน / กลุ่มเพื่อส่งการ์ด",
+            false
+          );
         }
       } catch (err) {
-        console.error("shareTargetPicker Error:", err);
-        showFallback("❌", "การส่งขัดข้อง", err.message || String(err));
+        console.warn("shareTargetPicker note:", err);
+        if (isAutoAttempt) {
+          // Browser blocked auto-popup without user click gesture -> show clean ready UI instead of false error
+          showReadyToShareUI();
+        } else {
+          showFallback(
+            "❌",
+            "การส่งขัดข้อง",
+            "กรุณาตรวจสอบว่าเบราว์เซอร์ไม่ได้บล็อกหน้าต่างป๊อปอัป แล้วลองกดส่งอีกครั้ง (" + (err.message || String(err)) + ")",
+            "ลองเลือกเพื่อน / ส่งการ์ดอีกครั้ง",
+            false
+          );
+        }
       }
     }
 
@@ -519,6 +619,7 @@
         defectData = parseParameters();
         if (defectData && (defectData.id || defectData.code) && !isOAuthCode(defectData.code)) {
           savePendingShare(defectData);
+          rememberDashboardUrl(defectData);
         }
 
         await liff.init({ liffId: LIFF_ID });
@@ -535,6 +636,7 @@
           return;
         }
 
+        rememberDashboardUrl(defectData);
         flexCardPayload = createFlexCard(defectData);
         renderPreview(defectData, flexCardPayload);
 
@@ -549,10 +651,16 @@
           return;
         }
 
-        // Trigger Share Target Picker immediately with 0 delay!
-        if (!hasAttemptedAutoShare) {
-          hasAttemptedAutoShare = true;
-          triggerShareTargetPicker();
+        // Inside LINE mobile app: native picker opens immediately with 0 extra clicks.
+        // Outside LINE app (PC/external web browser): browser popup blockers forbid window.open without a click,
+        // so display the clean Ready-to-Share screen directly instead of triggering a false popup error!
+        if (liff.isInClient && liff.isInClient()) {
+          if (!hasAttemptedAutoShare) {
+            hasAttemptedAutoShare = true;
+            triggerShareTargetPicker(true);
+          }
+        } else {
+          showReadyToShareUI();
         }
 
       } catch (err) {
